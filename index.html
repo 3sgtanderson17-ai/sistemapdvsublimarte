@@ -978,6 +978,11 @@
                                 <button type="button" class="btn btn-outline" id="btn-cep-buscar" style="min-height: 38px; white-space: nowrap;">Buscar CEP</button>
                             </div>
                             <input type="text" id="order-cli-address" placeholder="📍 Endereço de entrega (Rua, Nº, Apt/Referência)...">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                                <button type="button" class="btn btn-outline" id="btn-uber-entrega" style="min-height: 38px; font-weight: 800;">🚗 Pedir Uber Entrega</button>
+                                <button type="button" class="btn btn-outline" id="btn-99-entrega" style="min-height: 38px; font-weight: 800;">🛵 Pedir 99 Entrega</button>
+                            </div>
+                            <div style="font-size: 11px; color: var(--muted);">Abre o app com o endereço do cliente; confira a taxa lá e lance no campo Taxa Moto.</div>
                         </div>
 
                         <!-- Envio para outras cidades e estados (Frenet) -->
@@ -2262,7 +2267,9 @@
                     "Distritos / Rural"
                 ];
 
-                var html = '<option value="RETIRADA">📦 Retirada no Local / Balcão (R$ 0,00)</option>';
+                var html = '<option value="RETIRADA">📦 Retirada no Local / Balcão (R$ 0,00)</option>'
+                    + '<option value="UBER">🚗 Uber Entrega (pedir no app, taxa manual)</option>'
+                    + '<option value="99">🛵 99 Entrega (pedir no app, taxa manual)</option>';
                 zones.forEach(function (z) {
                     var list = appData.deliveryRates.filter(function (r) { return r.zone === z; });
                     if (list.length > 0) {
@@ -2867,7 +2874,9 @@
                 var delivFee = parseFloat(document.getElementById("cart-delivery-inp").value) || 0;
                 var delivSel = document.getElementById("cart-delivery-sel");
                 var delivNeighborhood = "Retirada no Local";
-                if (delivSel.value !== "RETIRADA") {
+                if (delivSel.value === "UBER") delivNeighborhood = "🚗 Uber Entrega";
+                else if (delivSel.value === "99") delivNeighborhood = "🛵 99 Entrega";
+                else if (delivSel.value !== "RETIRADA") {
                     var foundRate = appData.deliveryRates.find(function (r) { return String(r.id) === String(delivSel.value); });
                     delivNeighborhood = foundRate ? (foundRate.name + " (" + foundRate.zone + ")") : "Entrega de Moto";
                 } else if (delivFee > 0) {
@@ -5844,6 +5853,15 @@
             }
             document.addEventListener("click", function (e) {
                 var t = e.target;
+                if (t.closest("#btn-uber-entrega") || t.closest("#btn-99-entrega")) {
+                    var uber = !!t.closest("#btn-uber-entrega");
+                    var end = (document.getElementById("order-cli-address").value || "").trim();
+                    var sel = document.getElementById("cart-delivery-sel"); if (sel) sel.value = uber ? "UBER" : "99";
+                    var q = encodeURIComponent((end ? end + ", " : "") + "Juiz de Fora, MG");
+                    window.open(uber ? "https://m.uber.com/looking?drop%5B0%5D=" + q : "https://99app.com/", "_blank");
+                    showToast(uber ? "Uber Entrega selecionado — confira a taxa no app" : "99 Entrega selecionado — confira a taxa no app");
+                    return;
+                }
                 if (t.closest("#btn-foto-cad")) { fcAbrir(); return; }
                 if (!t.closest("#fc-modal")) return;
                 if (t.id === "fc-modal" || t.closest("#fc-fechar")) { fcFechar(); return; }
