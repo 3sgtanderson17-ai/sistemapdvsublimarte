@@ -5772,14 +5772,15 @@
             }
             async function fcAnalisar() {
                 if (!fc.foto) return;
-                if (!nv.user || !nv.cli) { showToast("Conecte este aparelho à nuvem (aba 🌐 Multi-Dispositivo) para usar a IA"); return; }
+
                 var web = document.getElementById("fc-web").checked, bt = document.getElementById("fc-analisar"), st = document.getElementById("fc-status");
                 bt.disabled = true; var t0 = Date.now(), frases = ["Olhando a foto…", "Identificando os produtos…", web ? "Pesquisando preços na internet…" : "Calculando preços…", "Calculando custo de insumos…", "Quase pronto…"];
                 var tm = setInterval(function () { var s = Math.floor((Date.now() - t0) / 1000); st.textContent = "⏳ " + frases[Math.min(frases.length - 1, Math.floor(s / 7))] + " (" + s + "s)"; }, 500);
                 try {
-                    var r = await nv.cli.functions.invoke("cadastro-foto", { body: { imagem: fc.foto, pesquisar: web, dica: document.getElementById("fc-dica").value } });
-                    var d = r.data;
-                    if (r.error) { var c = null; try { c = await r.error.context.json(); } catch (x) {} throw new Error((c && c.erro) || r.error.message); }
+                    var resp = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/cadastro-foto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ imagem: fc.foto, pesquisar: web, dica: document.getElementById("fc-dica").value, categorias: appData.categories, existentes: appData.products.map(function (p) { return p.name; }).join(", ") }) });
+                    var d = await resp.json().catch(function () { return null; });
+                    if (!resp.ok) throw new Error((d && d.erro) || "Não consegui analisar agora.");
+                    if (d && Array.isArray(d.itens)) d.itens.forEach(function (x) { x.prazo = x.prazo || x.prazo_producao || ""; x.descricao = x.descricao || x.descricao_curta || ""; });
                     if (!d || !Array.isArray(d.itens)) throw new Error("Resposta inválida da IA.");
                     if (!d.itens.length) { st.textContent = "🤔 " + (d.aviso || "Não encontrei produtos nesta foto."); return; }
                     fc.itens = d.itens.map(function (x) { var ex = fcParecido(x.nome) || (x.parecido_com && fcParecido(x.parecido_com)); var nomeEx = ex ? ex.name : (x.parecido_com || null); return Object.assign({ marcado: !nomeEx, existe: nomeEx }, x); });
