@@ -1,0 +1,42 @@
+/* Sublimarte PDV — Marketplaces. Usa as variáveis do PDV: --primary, --surface, --border, --muted, --text */
+.mkt { display: grid; gap: 14px; }
+.mkt-topo h2 { font-size: 20px; font-weight: 800; }
+.mkt-topo p, .mkt-sub { font-size: 12.5px; color: var(--muted); display: block; }
+.mkt-contas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.mkt-conta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.mkt-conta.mkt-off { opacity: .7; }
+.mkt-logo { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; flex-shrink: 0; }
+.mkt-ml { background: #ffe600; color: #2d3277; }
+.mkt-sp { background: #ee4d2d; color: #fff; }
+.mkt-nome { flex: 1 1 140px; min-width: 0; }
+.mkt-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mkt-btn-p { padding: 6px 12px; font-size: 12.5px; }
+.mkt-duas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: start; }
+@media (max-width: 860px) { .mkt-duas { grid-template-columns: minmax(0, 1fr); } }
+.mkt-col { display: flex; flex-direction: column; gap: 12px; }
+.mkt-lbl { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.mkt-lbl input, .mkt-lbl select { min-height: 44px; font-size: 14px; }
+.mkt-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.mkt-lista { display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto; }
+.mkt-prod { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; min-height: 52px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.mkt-prod:hover { border-color: var(--primary); }
+.mkt-prod.sel { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent); }
+.mkt-prod img, .mkt-semfoto { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+.mkt-semfoto { display: flex; align-items: center; justify-content: center; font-size: 9px; color: var(--muted); border: 1px dashed var(--border); }
+.mkt-prod-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mkt-prod-txt strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mkt-prod-txt small { font-size: 12px; color: var(--muted); }
+.mkt-resumo { display: flex; gap: 12px; align-items: center; }
+.mkt-resumo img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; }
+.mkt-pill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.mkt-ok.mkt-pill, .mkt-pill.mkt-ok { background: #dcfce7; color: #166534; }
+.mkt-pill.mkt-alerta { background: #fef3c7; color: #854d0e; }
+.mkt-pill.mkt-erro { background: #fee2e2; color: #991b1b; }
+.mkt-pill.mkt-neutro { background: #e5e7eb; color: #374151; }
+.mkt-aviso { background: #fef2f2; color: #991b1b; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+div.mkt-ok { background: #ecfdf5; color: #166534; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.mkt-publicar { min-height: 48px; font-size: 15px; font-weight: 700; }
+.mkt-anuncios { display: flex; flex-direction: column; }
+.mkt-anuncio { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.mkt-anuncio > div { flex: 1 1 200px; min-width: 0; }
+.mkt-anuncio:last-child { border-bottom: none; }
