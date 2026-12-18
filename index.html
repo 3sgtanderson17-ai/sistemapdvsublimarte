@@ -2515,6 +2515,7 @@
                                 '<div style="display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-top: 4px;"><input type="text" value="' + esc(s.deliveryAddress || "") + '" data-sale-edit="' + s.id + '" data-sfield="deliveryAddress" placeholder="📍 Endereço de entrega..." style="font-size: 11.5px;">' +
                                 '<button type="button" class="btn btn-outline" data-cep-sale="' + s.id + '" title="Buscar endereço pelo CEP" style="padding: 2px 8px; font-size: 11px; min-height: 30px;">🔎 CEP</button></div>' +
                             '</div>' +
+                            (st === "Pronto para Entrega" ? '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;"><button type="button" class="btn btn-outline" data-app-entrega="uber" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🚗 Pedir Uber Entrega</button><button type="button" class="btn btn-outline" data-app-entrega="99" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🛵 Pedir 99 Entrega</button></div>' : '') +
                             (s.obsCliente ? '<div class="site-obs"><strong>📝 Observações do cliente (site):</strong> ' + esc(s.obsCliente) + '</div>' : '') +
                             avisoPix(s) +
                             botoesArtes(s) +
@@ -5860,6 +5861,16 @@
                     var q = encodeURIComponent((end ? end + ", " : "") + "Juiz de Fora, MG");
                     window.open(uber ? "https://m.uber.com/looking?drop%5B0%5D=" + q : "https://99app.com/", "_blank");
                     showToast(uber ? "Uber Entrega selecionado — confira a taxa no app" : "99 Entrega selecionado — confira a taxa no app");
+                    return;
+                }
+                var appEnt = t.closest("[data-app-entrega]");
+                if (appEnt) {
+                    var venda = appData.sales.find(function (x) { return String(x.id) === String(appEnt.getAttribute("data-sale-id")); });
+                    var uber2 = appEnt.getAttribute("data-app-entrega") === "uber";
+                    if (venda) { venda.deliveryNeighborhood = uber2 ? "🚗 Uber Entrega" : "🛵 99 Entrega"; saveData(); }
+                    var q2 = encodeURIComponent(((venda && venda.deliveryAddress) ? venda.deliveryAddress + ", " : "") + "Juiz de Fora, MG");
+                    window.open(uber2 ? "https://m.uber.com/looking?drop%5B0%5D=" + q2 : "https://99app.com/", "_blank");
+                    showToast((uber2 ? "Uber" : "99") + " Entrega marcado no pedido — confira a taxa no app");
                     return;
                 }
                 if (t.closest("#btn-foto-cad")) { fcAbrir(); return; }
