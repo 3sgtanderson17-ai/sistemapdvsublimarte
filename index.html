@@ -4567,9 +4567,8 @@
                 ia.ocupado = true; document.getElementById("ia-enviar").disabled = true;
                 var b = iaBolha("ia", "Pensando…"); b.style.fontStyle = "italic"; b.style.color = "var(--muted)";
                 try {
-                    var r = await nv.cli.functions.invoke("assistente", { body: { modo: "pdv", mensagens: ia.conv.slice(-14) } });
-                    var j = r.data;
-                    if (r.error) { try { j = await r.error.context.json(); } catch (e) { j = null; } }
+                    var r = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/assistente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modo: "pdv", mensagens: ia.conv.slice(-14) }) });
+                    var j = await r.json().catch(function () { return null; });
                     if (!j || !j.texto) { b.remove(); iaBolha("erro", (j && j.erro) || "A assistente não conseguiu responder agora."); ia.conv.pop(); }
                     else { b.textContent = j.texto; b.style.fontStyle = ""; b.style.color = "#0f172a"; ia.conv.push({ role: "assistant", content: j.texto }); }
                 } catch (e) { b.remove(); iaBolha("erro", "Sem conexão agora. Tente de novo."); ia.conv.pop(); }
