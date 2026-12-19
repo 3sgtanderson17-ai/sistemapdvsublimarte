@@ -3846,6 +3846,28 @@
                 clearTimeout(nvImportTimer);
                 nvImportTimer = setTimeout(nvImportar, 600);
             }
+
+            async function nvConferirPagamentosSite() {
+                var pend = appData.sales.filter(function (x) { return x.codigoSite && !x.cartaoPagoId && (Number(x.amountPaid) || 0) < Number(x.total || 0); }).slice(0, 10);
+                for (var i = 0; i < pend.length; i++) {
+                    var venda = pend[i];
+                    try {
+                        var r = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/pagamento-site?codigo=" + encodeURIComponent(venda.codigoSite));
+                        var j = await r.json();
+                        if (!j || j.status !== "approved") continue;
+                        venda.cartaoPagoId = j.id;
+                        venda.amountPaid = Math.min(Number(venda.total || 0), Number(j.valor) || 0);
+                        venda.balanceDue = Math.max(0, Math.round((Number(venda.total || 0) - venda.amountPaid) * 100) / 100);
+                        venda.paymentMethod = "Cartão de crédito · Mercado Pago ✅";
+                        var texto = "Comprovante de pagamento — Mercado Pago\nPedido: " + venda.codigoSite + "\nValor: R$ " + fmtMoney(j.valor) + "\nPagamento nº: " + j.id + "\n";
+                        var caminho = "pdv/" + String(venda.uid || venda.id).replace(/[^A-Za-z0-9_-]/g, "") + "/comprovante-mercadopago-" + j.id + ".txt";
+                        try { await nv.cli.storage.from("notas").upload(caminho, new Blob([texto], { type: "text/plain" }), { contentType: "text/plain", upsert: true }); } catch (e) {}
+                        venda.comprovantes = (venda.comprovantes || []).concat([{ nome: "comprovante-mercadopago-" + j.id + ".txt", caminho: caminho, tipo: "text/plain", tamanho: texto.length, valor: Number(j.valor), forma: "Mercado Pago", em: Date.now() }]);
+                        saveData(); renderProductionBoard(); renderSalesHistory();
+                        nvAvisar("💳 Pedido #" + venda.id + ": pagamento aprovado, R$ " + fmtMoney(j.valor));
+                    } catch (e) {}
+                }
+            }
             async function nvImportar(manual) {
                 if (!nv.user || !nv.cli) {
                     if (manual) showToast("Conecte este aparelho à nuvem primeiro");
@@ -3859,6 +3881,7 @@
                             .eq("cartao_status", "approved").eq("importado", true).gte("cartao_em", new Date(Date.now() - 7 * 864e5).toISOString());
                         (rc.data || []).forEach(nvAtualizarCartao);
                     } catch (e) {}
+                    try { await nvConferirPagamentosSite(); } catch (e) {}
                     var r = await nv.cli.from("pedidos_site").select("*")
                         .eq("importado", false).order("criado_em", { ascending: true }).limit(50);
                     if (r.error) throw r.error;
@@ -5474,6 +5497,7 @@
                     var tipo = waTipoEtapa(s.orderStatus);
                     if (!tipo) return;
                     if (tipo === "entregue") {
+                        reciboFinal(s);
                         if (s.avaliacaoPedidaEm) return;
                         if (await waAvisar(s, "entregue")) { s.avaliacaoPedidaEm = Date.now(); saveData(); renderProductionBoard(); renderSalesHistory(); }
                         else avalAbrir(s.id);
@@ -5494,6 +5518,60 @@
                     el.textContent = "📲 Avisar " + (String(s0.customerName || "cliente").trim().split(/\s+/)[0]) + ": #" + s0.id + " " + etapaRotulo(s0.orderStatus).replace(/^\S+\s/, "").toLowerCase() + (pend.length > 1 ? " (+" + (pend.length - 1) + ")" : "");
                 }
                 setInterval(function () { try { avisosEtapaRender(); } catch (e) {} }, 3000);
+
+                // ---------- recibo em PDF para o cliente (WhatsApp oficial): a cada pagamento novo e na entrega ----------
+                function reciboPago(s) { return s.amountPaid !== undefined ? Number(s.amountPaid) || 0 : Number(s.total) || 0; }
+                function reciboDados(s) {
+                    var st = appData.settings || {}, itens = s.items || [];
+                    return { fone: s.customerPhone, id: s.id, codigo: s.codigoSite || "", emitido: new Date().toLocaleString("pt-BR"), cliente: s.customerName || "", data: s.date || "",
+                        previsao: s.deliveryDate ? fmtDate(s.deliveryDate) : "", entrega: s.deliveryNeighborhood || "Retirada no Local", endereco: s.deliveryAddress || "",
+                        etapa: etapaRotulo(s.orderStatus).replace(/^\S+\s/, ""), subtotal: itens.reduce(function (a, i) { return a + Number(i.qty || 0) * Number(i.price || 0); }, 0),
+                        frete: Number(s.deliveryFee || 0), desconto: Number(s.discount || 0), total: Number(s.total || 0), pago: reciboPago(s), forma: s.paymentMethod || "",
+                        itens: itens.map(function (i) { return { qtd: i.qty, nome: i.name, total: Number(i.qty || 0) * Number(i.price || 0), obs: i.note || "" }; }),
+                        loja: { name: st.name, sub: st.sub, phone: st.phone, addr: st.addr, footer: st.footer } };
+                }
+                async function waRecibo(s) {
+                    if (!s || !linkFone(s.customerPhone) || !nv.user || !nv.cli) return false;
+                    try {
+                        var r = await nv.cli.functions.invoke("whatsapp-avisos", { body: { acao: "recibo", venda: reciboDados(s) } });
+                        if (r.error || !r.data || !r.data.ok) throw new Error("falhou");
+                        s.reciboEm = Date.now(); s.reciboPago = reciboPago(s); delete s.reciboPend;
+                        showToast("🧾 Recibo enviado no WhatsApp de " + (String(s.customerName || "cliente").trim().split(/\s+/)[0]));
+                        return true;
+                    } catch (e) { return false; }
+                }
+                function reciboFinal(s) {
+                    if (!s || !linkFone(s.customerPhone)) return;
+                    if (s.reciboEm && Date.now() - s.reciboEm < 600000 && Math.abs((s.reciboPago || 0) - reciboPago(s)) < 0.005) return;
+                    var ant = s.reciboPago; s.reciboPago = reciboPago(s); s.reciboFinalEm = Date.now(); saveData();
+                    waRecibo(s).then(function (ok) { if (!ok) { s.reciboPago = ant; s.reciboPend = { tent: 1, em: Date.now() }; } saveData(); });
+                }
+                var reciboOcupado = false;
+                function reciboVigiar() {
+                    if (reciboOcupado || !nv.user || !nv.cli || !appData || !appData.sales) return;
+                    var agora = Date.now();
+                    if (appData.reciboBaseId == null) {
+                        appData.reciboBaseId = appData.sales.reduce(function (m, s) { return Math.max(m, Number(s.id) || 0); }, 0);
+                        appData.sales.forEach(function (s) { if (s.reciboPago == null) s.reciboPago = reciboPago(s); });
+                        saveData(); return;
+                    }
+                    var alvo = null, ant = 0;
+                    appData.sales.some(function (s) {
+                        if (!linkFone(s.customerPhone)) return false;
+                        var p = reciboPago(s), a = s.reciboPago != null ? Number(s.reciboPago) : ((Number(s.id) || 0) > appData.reciboBaseId ? 0 : p);
+                        if (p <= a + 0.004) { if (s.reciboPago == null) s.reciboPago = a; return false; }
+                        if (s.reciboPend && (s.reciboPend.tent >= 8 || agora - s.reciboPend.em < 1800000)) return false;
+                        alvo = s; ant = a; return true;
+                    });
+                    if (!alvo) return;
+                    reciboOcupado = true; var s = alvo, pend = s.reciboPend;
+                    s.reciboPago = reciboPago(s); saveData();
+                    waRecibo(s).then(function (ok) {
+                        if (!ok) { s.reciboPago = ant; s.reciboPend = { tent: (pend ? pend.tent : 0) + 1, em: Date.now() }; }
+                        saveData(); reciboOcupado = false;
+                    });
+                }
+                setInterval(function () { try { reciboVigiar(); } catch (e) { reciboOcupado = false; } }, 20000);
 
                 // ---------- link para o cliente confirmar (WhatsApp) ----------
             var SITE_URL = "https://sublimartepersonalizacao.netlify.app/";
