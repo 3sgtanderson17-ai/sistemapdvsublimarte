@@ -4282,7 +4282,7 @@
                         id: s.id || ("pdv-" + p.id), c: p.category || "Outros", g: s.g || p.category || "",
                         n: p.name || "Produto", orig: s.orig || "", k: k,
                         spec: s.spec || "", unit: s.unit || "un", prod: s.prod || "", mat: s.mat || "", note: s.note || "",
-                        from: !!s.from, min: Math.max(1, parseInt(s.min, 10) || 1), img: s.img || "", ic: s.ic || "tag",
+                        from: false, min: Math.max(1, parseInt(s.min, 10) || 1), img: s.img || "", ic: s.ic || "tag",
                         estoque: temEstoque(p) ? Math.max(0, parseInt(p.stock, 10) || 0) : null
                     };
                     if (s.emb && s.emb.peso > 0) it.emb = { peso: s.emb.peso, c: s.emb.c, l: s.emb.l, a: s.emb.a };
