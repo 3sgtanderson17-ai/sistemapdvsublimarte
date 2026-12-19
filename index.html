@@ -2515,6 +2515,7 @@
                                 '<div style="display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-top: 4px;"><input type="text" value="' + esc(s.deliveryAddress || "") + '" data-sale-edit="' + s.id + '" data-sfield="deliveryAddress" placeholder="📍 Endereço de entrega..." style="font-size: 11.5px;">' +
                                 '<button type="button" class="btn btn-outline" data-cep-sale="' + s.id + '" title="Buscar endereço pelo CEP" style="padding: 2px 8px; font-size: 11px; min-height: 30px;">🔎 CEP</button></div>' +
                             '</div>' +
+                            (s.cartaoPagoId ? '<button type="button" class="btn btn-outline" data-reembolso="' + s.id + '" style="margin-top: 6px; min-height: 36px; font-weight: 800; font-size: 12px; color: #b91c1c;">↩️ Devolver dinheiro (Mercado Pago)</button>' : '') +
                             (st === "Pronto para Entrega" ? '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;"><button type="button" class="btn btn-outline" data-app-entrega="uber" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🚗 Pedir Uber Entrega</button><button type="button" class="btn btn-outline" data-app-entrega="99" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🛵 Pedir 99 Entrega</button></div>' : '') +
                             (s.obsCliente ? '<div class="site-obs"><strong>📝 Observações do cliente (site):</strong> ' + esc(s.obsCliente) + '</div>' : '') +
                             avisoPix(s) +
@@ -5861,6 +5862,21 @@
                     var q = encodeURIComponent((end ? end + ", " : "") + "Juiz de Fora, MG");
                     window.open(uber ? "https://m.uber.com/looking?drop%5B0%5D=" + q : "https://99app.com/", "_blank");
                     showToast(uber ? "Uber Entrega selecionado — confira a taxa no app" : "99 Entrega selecionado — confira a taxa no app");
+                    return;
+                }
+                var btnReemb = t.closest("[data-reembolso]");
+                if (btnReemb) {
+                    var vReemb = appData.sales.find(function (x) { return String(x.id) === String(btnReemb.getAttribute("data-reembolso")); });
+                    if (vReemb && vReemb.cartaoPagoId && confirm("Devolver o pagamento do pedido #" + vReemb.id + " pelo Mercado Pago?")) {
+                        btnReemb.disabled = true; btnReemb.textContent = "Devolvendo…";
+                        fetch("https://sublimarte-assistente.sublimarte.workers.dev/reembolso", { method: "POST", headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ payment_id: vReemb.cartaoPagoId, codigo: vReemb.codigoSite || "" }) })
+                            .then(function (r) { return r.json(); })
+                            .then(function (j) {
+                                if (j && j.ok) { vReemb.amountPaid = 0; vReemb.balanceDue = Number(vReemb.total || 0); vReemb.paymentMethod = "Reembolsado pelo Mercado Pago ↩️"; delete vReemb.cartaoPagoId; saveData(); renderProductionBoard(); showToast("Dinheiro devolvido ✅"); }
+                                else { btnReemb.disabled = false; btnReemb.textContent = "↩️ Devolver dinheiro (Mercado Pago)"; showToast((j && j.erro) || "Não consegui devolver"); }
+                            }).catch(function () { btnReemb.disabled = false; showToast("Falha de conexão ao devolver"); });
+                    }
                     return;
                 }
                 var appEnt = t.closest("[data-app-entrega]");
