@@ -2516,7 +2516,7 @@
                                 '<button type="button" class="btn btn-outline" data-cep-sale="' + s.id + '" title="Buscar endereço pelo CEP" style="padding: 2px 8px; font-size: 11px; min-height: 30px;">🔎 CEP</button></div>' +
                             '</div>' +
                             (s.cartaoPagoId ? '<button type="button" class="btn btn-outline" data-reembolso="' + s.id + '" style="margin-top: 6px; min-height: 36px; font-weight: 800; font-size: 12px; color: #b91c1c;">↩️ Devolver dinheiro (Mercado Pago)</button>' : '') +
-                            (st === "Pronto para Entrega" ? '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;"><button type="button" class="btn btn-outline" data-app-entrega="uber" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🚗 Pedir Uber Entrega</button><button type="button" class="btn btn-outline" data-app-entrega="99" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🛵 Pedir 99 Entrega</button></div>' : '') +
+                            (st === "Pronto para Entrega" ? '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;"><button type="button" class="btn btn-outline" data-app-entrega="uber" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🚗 Pedir Uber Entrega</button><button type="button" class="btn btn-outline" data-app-entrega="99" data-sale-id="' + s.id + '" style="min-height: 36px; font-weight: 800; font-size: 12px;">🛵 Pedir 99 Entrega</button><button type="button" class="btn btn-outline" data-moto-propria="' + s.id + '" style="grid-column: 1/-1; min-height: 36px; font-weight: 800; font-size: 12px;">🏍️ Entrega moto própria (rastreio pro cliente)</button></div>' : '') +
                             (s.obsCliente ? '<div class="site-obs"><strong>📝 Observações do cliente (site):</strong> ' + esc(s.obsCliente) + '</div>' : '') +
                             avisoPix(s) +
                             botoesArtes(s) +
@@ -2829,7 +2829,7 @@
                 }).join("\n");
 
                 var msg = "Olá *" + sale.customerName + "*! Aqui é da *" + appData.settings.name + "*.\n\n" +
-                    "O seu pedido *#" + sale.id + "* está com status: *" + (sale.orderStatus || "Em andamento") + "*.\n\n" +
+                    "O seu pedido *#" + sale.id + "* está na etapa: *" + etapaRotulo(sale.orderStatus) + "*.\n\n" +
                     "*Itens do Pedido:*\n" + itemsList + "\n\n" +
                     "*Modalidade de Entrega:* " + delivName + (delivFee > 0 ? " (Taxa Moto: R$ " + fmtMoney(delivFee) + ")" : "") + "\n" +
                     (sale.deliveryAddress ? "*Endereço:* " + sale.deliveryAddress + "\n" : "") +
@@ -2950,6 +2950,8 @@
                 openReceiptModal(nextId, "receipt");
                 renderArtePend();
                 if (artesDoPedido.length) arteEnviar(newSale, artesDoPedido);
+                // pedido novo aguardando arte: já manda o link para o cliente conferir e aprovar
+                if ((newSale.orderStatus || "Aguardando Arte") === "Aguardando Arte" && linkFone(newSale.customerPhone) && nv.user && nv.cli) linkEnviarVenda(newSale.id);
             }
 
             // --- EVENTOS DE CLIQUE / TOQUE GLOBAL ---
@@ -3398,15 +3400,19 @@
                             sale[sField] = parseFloat(t.value) || 0;
                             sale.balanceDue = Math.max(0, Number(sale.total) - Number(sale.amountPaid || 0));
                         } else {
+                            var etapaAntes = sale.orderStatus || "Aguardando Arte", avisoEtapa = false;
                             sale[sField] = t.value;
                             if (sField === "orderStatus") {
-                                if (t.value === "Entregue") { if (!sale.entregueEm) sale.entregueEm = Date.now(); if (!sale.avaliacaoPedidaEm) setTimeout(function () { avalAbrir(sid); }, 150); }
+                                if (t.value === "Entregue") { if (!sale.entregueEm) sale.entregueEm = Date.now(); }
                                 else delete sale.entregueEm;
+                                if (t.value !== etapaAntes) { delete sale.avisoEtapaPend; avisoEtapa = true; }
                             }
                         }
                         saveData("Pedido #" + sid + " atualizado!");
                         renderProductionBoard();
                         renderSalesHistory();
+                        // cada mudança de etapa avisa o cliente pelo WhatsApp oficial; na entrega, pede avaliação + Instagram
+                        if (avisoEtapa) waAvisarEtapa(sale);
                     }
                 } else if (t.hasAttribute("data-sale-note")) {
                     var nSid = Number(t.getAttribute("data-sale-note"));
@@ -5446,7 +5452,50 @@
                 if (e.target.id === "order-cli-cep" && e.key === "Enter") { e.preventDefault(); cepBuscarForm(); }
             });
 
-            // ---------- link para o cliente confirmar (WhatsApp) ----------
+            // ---------- avisos para o cliente (WhatsApp oficial pelo servidor; se não der, botão 📲 abre o WhatsApp) ----------
+                function etapaRotulo(st) { return ({ "Aguardando Arte": "🎨 Aguardando arte / aprovação", "Em Produção": "⚙️ Em produção / estamparia", "Pronto para Entrega": "✅ Pronto para retirada / moto", "Entregue": "📦 Entregue / finalizado" })[st || "Aguardando Arte"] || st || "Em andamento"; }
+                function waTipoEtapa(st) { return ({ "Aguardando Arte": "aguardando", "Em Produção": "producao", "Pronto para Entrega": "pronto", "Entregue": "entregue" })[st || "Aguardando Arte"] || ""; }
+                async function waAvisar(s, tipo, extra) {
+                    if (!s || !linkFone(s.customerPhone) || !nv.user || !nv.cli) return false;
+                    extra = extra || {};
+                    if (tipo !== "aprovar" && !s.codigoSite) { s.codigoSite = linkCodigo(); s.codigoAvaliacao = true; }
+                    var entrega = !!s.envio || Number(s.deliveryFee || 0) > 0 || !/^Retirada/i.test(String(s.deliveryNeighborhood || "Retirada"));
+                    var body = { acao: "enviar", tipo: tipo, fone: s.customerPhone, nome: s.customerName || "", pedido: String(s.id), codigo: extra.codigo || s.codigoSite || "",
+                        total: fmtMoney(s.total || 0), link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
+                    try {
+                        var r = await nv.cli.functions.invoke("whatsapp-avisos", { body: body });
+                        if (r.error || !r.data || !r.data.ok) throw new Error("falhou");
+                        showToast("📲 Aviso enviado no WhatsApp de " + (String(s.customerName || "cliente").trim().split(/\s+/)[0]));
+                        return true;
+                    } catch (e) { return false; }
+                }
+                async function waAvisarEtapa(s) {
+                    if (!s) return;
+                    var tipo = waTipoEtapa(s.orderStatus);
+                    if (!tipo) return;
+                    if (tipo === "entregue") {
+                        if (s.avaliacaoPedidaEm) return;
+                        if (await waAvisar(s, "entregue")) { s.avaliacaoPedidaEm = Date.now(); saveData(); renderProductionBoard(); renderSalesHistory(); }
+                        else avalAbrir(s.id);
+                        return;
+                    }
+                    if (!(await waAvisar(s, tipo)) && linkFone(s.customerPhone)) { s.avisoEtapaPend = true; saveData(); avisosEtapaRender(); }
+                }
+                function avisosEtapaRender() {
+                    var pend = (appData.sales || []).filter(function (s) { return s.avisoEtapaPend; }), el = document.getElementById("aviso-etapa-bar");
+                    if (!pend.length) { if (el) el.remove(); return; }
+                    if (!el) {
+                        el = document.createElement("button"); el.type = "button"; el.id = "aviso-etapa-bar";
+                        el.style.cssText = "position:fixed;right:14px;bottom:88px;z-index:9000;max-width:calc(100vw - 28px);background:#16a34a;color:#fff;border:0;border-radius:999px;padding:12px 18px;font-weight:800;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer";
+                        el.addEventListener("click", function () { var s = (appData.sales || []).find(function (x) { return x.avisoEtapaPend; }); if (!s) return; delete s.avisoEtapaPend; sendWhatsAppMessage(s.id); saveData(); avisosEtapaRender(); });
+                        document.body.appendChild(el);
+                    }
+                    var s0 = pend[0];
+                    el.textContent = "📲 Avisar " + (String(s0.customerName || "cliente").trim().split(/\s+/)[0]) + ": #" + s0.id + " " + etapaRotulo(s0.orderStatus).replace(/^\S+\s/, "").toLowerCase() + (pend.length > 1 ? " (+" + (pend.length - 1) + ")" : "");
+                }
+                setInterval(function () { try { avisosEtapaRender(); } catch (e) {} }, 3000);
+
+                // ---------- link para o cliente confirmar (WhatsApp) ----------
             var SITE_URL = "https://sublimartepersonalizacao.netlify.app/";
             function linkCodigo() {
                 var d = new Date(), pd = function (n) { return String(n).padStart(2, "0"); }, A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = "", b;
@@ -5606,7 +5655,8 @@
                     pdv_uid: sale.uid, pdv_venda: sale.id
                 };
                 var url = SITE_URL + "#link=" + codigo;
-                var janela = null; try { janela = window.open("", "_blank"); if (janela) janela.document.body.innerHTML = '<p style="font-family:sans-serif;padding:20px">Abrindo o WhatsApp…</p>'; } catch (e) {}
+                var viaApi = !!(nv.user && nv.cli && linkFone(fone)), janela = null;
+                if (!viaApi) { try { janela = window.open("", "_blank"); if (janela) janela.document.body.innerHTML = '<p style="font-family:sans-serif;padding:20px">Abrindo o WhatsApp…</p>'; } catch (e) {} }
                 try { p.anexos = await linkAssinar(sale.artes || []); } catch (e) { p.anexos = []; showToast("Não consegui preparar os anexos; o link vai sem eles"); }
                 try {
                     var r = await nv.cli.rpc("link_pedido_criar", { p: p });
@@ -5617,7 +5667,8 @@
                 }
                 try { if (navigator.clipboard) navigator.clipboard.writeText(url).catch(function () {}); } catch (e) {}
                 var msg = linkMensagem(p, url);
-                linkAbrirWa(fone, msg, janela);
+                var foiApi = viaApi ? await waAvisar(sale, "aprovar", { codigo: codigo, link: url }) : false;
+                if (!foiApi) linkAbrirWa(fone, msg, janela);
                 sale.linkCodigo = codigo; sale.linkEnviadoEm = Date.now();
                 appData.linksPend = (appData.linksPend || []).filter(function (l) { return l.codigo !== codigo; })
                     .concat([{ codigo: codigo, nome: sale.customerName || "Cliente", fone: fone, total: p.total, quando: Date.now(), msg: msg, venda: sale.id }]);
@@ -5627,6 +5678,9 @@
             function linkAplicarConfirmacao(alvo, row) {
                 var d = row.dados || {}, obs = [];
                 alvo.linkConfirmado = row.codigo; alvo.linkConfirmadoEm = Date.now();
+                // cliente aprovou: sai de "Aguardando Arte", vai para produção e o cliente recebe o aviso (WhatsApp oficial; se falhar, fica o botão 📲)
+                if ((alvo.orderStatus || "Aguardando Arte") === "Aguardando Arte") { alvo.orderStatus = "Em Produção"; alvo.avisoEtapaPend = true; obs.push("⚙️ Foi para Em Produção automaticamente após a aprovação.");
+                    if (!alvo.avisoProducaoEm) { alvo.avisoProducaoEm = Date.now(); setTimeout(function () { waAvisar(alvo, "producao").then(function (ok) { if (ok) { delete alvo.avisoEtapaPend; saveData(); avisosEtapaRender(); } }); }, 800); } }
                 if (!alvo.codigoSite) alvo.codigoSite = row.codigo;
                 if (d.nome) alvo.customerName = String(d.nome).slice(0, 120);
                 if (d.telefone) alvo.customerPhone = String(d.telefone).slice(0, 40);
@@ -5862,6 +5916,19 @@
                     var q = encodeURIComponent((end ? end + ", " : "") + "Juiz de Fora, MG");
                     window.open(uber ? "https://m.uber.com/looking?drop%5B0%5D=" + q : "https://99app.com/", "_blank");
                     showToast(uber ? "Uber Entrega selecionado — confira a taxa no app" : "99 Entrega selecionado — confira a taxa no app");
+                    return;
+                }
+                var btnMoto = t.closest("[data-moto-propria]");
+                if (btnMoto) {
+                    var vMoto = appData.sales.find(function (x) { return String(x.id) === String(btnMoto.getAttribute("data-moto-propria")); });
+                    if (vMoto) {
+                        vMoto.deliveryNeighborhood = "🏍️ Moto própria (rastreio)"; saveData();
+                        var cod = vMoto.codigoSite || ("PDV-" + vMoto.id);
+                        window.open("https://sublimarte-assistente.sublimarte.workers.dev/entrega?c=" + encodeURIComponent(cod)
+                            + "&t=" + encodeURIComponent(vMoto.customerPhone || "") + "&n=" + encodeURIComponent(vMoto.customerName || "")
+                            + "&e=" + encodeURIComponent(vMoto.deliveryAddress || ""), "_blank");
+                        showToast("Abra no celular de quem entrega e toque em Iniciar entrega");
+                    }
                     return;
                 }
                 var btnReemb = t.closest("[data-reembolso]");
