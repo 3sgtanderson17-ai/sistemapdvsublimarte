@@ -5486,8 +5486,9 @@
                     var body = { acao: "enviar", tipo: tipo, fone: s.customerPhone, nome: s.customerName || "", pedido: String(s.id), codigo: extra.codigo || s.codigoSite || "",
                         total: fmtMoney(s.total || 0), link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
                     try {
-                        var r = await nv.cli.functions.invoke("whatsapp-avisos", { body: body });
-                        if (r.error || !r.data || !r.data.ok) throw new Error("falhou");
+                        var r = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/aviso-etapa", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+                        var rj = await r.json().catch(function () { return null; });
+                        if (!r.ok || !rj || !rj.ok) throw new Error("falhou");
                         showToast("📲 Aviso enviado no WhatsApp de " + (String(s.customerName || "cliente").trim().split(/\s+/)[0]));
                         return true;
                     } catch (e) { return false; }

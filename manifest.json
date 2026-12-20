@@ -1,0 +1,25 @@
+{
+ "name": "Sublimarte PDV",
+ "short_name": "Sublimarte PDV",
+ "description": "PDV, produção e pedidos do site da Sublimarte",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#f1f5f9",
+ "theme_color": "#4f46e5",
+ "orientation": "any",
+ "icons": [
+  {
+   "src": "icone-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icone-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}
