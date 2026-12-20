@@ -2816,9 +2816,7 @@
                 document.getElementById("receipt-modal").classList.add("open");
             }
 
-            function sendWhatsAppMessage(saleId) {
-                var sale = appData.sales.find(function (s) { return s.id == saleId; });
-                if (!sale) return;
+            function waTextoPedido(sale) {
                 var phone = (sale.customerPhone || "").replace(/\D/g, "");
                 var paid = sale.amountPaid !== undefined ? Number(sale.amountPaid) : Number(sale.total);
                 var due = Math.max(0, Number(sale.total) - paid);
@@ -2843,7 +2841,13 @@
                         : "\n\n📍 Acompanhe seu pedido: " + lk;
                 }
 
-                var url = (phone ? "https://wa.me/55" + phone : "https://wa.me/") + "?text=" + encodeURIComponent(msg);
+                return msg;
+            }
+            function sendWhatsAppMessage(saleId) {
+                var sale = appData.sales.find(function (s) { return s.id == saleId; });
+                if (!sale) return;
+                var phone = (sale.customerPhone || "").replace(/\D/g, "");
+                var url = (phone ? "https://wa.me/55" + phone : "https://wa.me/") + "?text=" + encodeURIComponent(waTextoPedido(sale));
                 window.open(url, "_blank");
             }
 
@@ -5484,7 +5488,7 @@
                     if (tipo !== "aprovar" && !s.codigoSite) { s.codigoSite = linkCodigo(); s.codigoAvaliacao = true; }
                     var entrega = !!s.envio || Number(s.deliveryFee || 0) > 0 || !/^Retirada/i.test(String(s.deliveryNeighborhood || "Retirada"));
                     var body = { acao: "enviar", tipo: tipo, fone: s.customerPhone, nome: s.customerName || "", pedido: String(s.id), codigo: extra.codigo || s.codigoSite || "",
-                        total: fmtMoney(s.total || 0), link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
+                        total: fmtMoney(s.total || 0), texto: waTextoPedido(s), link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
                     try {
                         var r = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/aviso-etapa", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
                         var rj = await r.json().catch(function () { return null; });
