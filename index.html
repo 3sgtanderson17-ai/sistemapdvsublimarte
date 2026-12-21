@@ -5778,7 +5778,7 @@
                 window.__enviarReciboImagemWhats = function (saleId) {
                     var sale = (appData.sales || []).find(function (x) { return x.id === saleId; });
                     if (!sale) return Promise.resolve(false);
-                    return waAvisar(sale, waTipoEtapa(sale.orderStatus) || "producao");
+                    return waAvisar(sale, waTipoEtapa(sale.orderStatus) || "producao", { sempreImagem: true });
                 };
                 async function waAvisar(s, tipo, extra) {
                     if (!s || !linkFone(s.customerPhone) || !nv.user || !nv.cli) return false;
@@ -5786,7 +5786,11 @@
                     if (tipo !== "aprovar" && !s.codigoSite) { s.codigoSite = linkCodigo(); s.codigoAvaliacao = true; }
                     var entrega = !!s.envio || Number(s.deliveryFee || 0) > 0 || !/^Retirada/i.test(String(s.deliveryNeighborhood || "Retirada"));
                     var reciboImagem = null;
-                    try { reciboImagem = await gerarReciboImagem(s); } catch (e) { reciboImagem = null; }
+                    // imagem do recibo só na primeira (aguardando arte) e na última etapa (entregue);
+                    // nas do meio vai só o texto. No envio manual pelo botão, vai sempre.
+                    if (extra.sempreImagem || tipo === "aguardando" || tipo === "entregue") {
+                        try { reciboImagem = await gerarReciboImagem(s); } catch (e) { reciboImagem = null; }
+                    }
                     var body = { acao: "enviar", tipo: tipo, fone: s.customerPhone, nome: s.customerName || "", pedido: String(s.id), codigo: extra.codigo || s.codigoSite || "",
                         total: fmtMoney(s.total || 0), texto: waTextoPedido(s), reciboImagem: reciboImagem, link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
                     try {
