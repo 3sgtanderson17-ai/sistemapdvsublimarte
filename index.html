@@ -996,6 +996,22 @@
                             <div id="pos-envio-ops" style="display: grid; gap: 5px;"></div>
                         </div>
 
+                        <!-- Revenda: desconto a partir de 10 unidades do mesmo produto -->
+                        <div class="delivery-box" style="background: #fdf4ff; border-color: #f0abfc;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <label style="display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; color: #86198f; cursor: pointer;">
+                                    <input type="checkbox" id="cart-revenda-chk" style="width: 20px; height: 20px; min-height: 0;">
+                                    🏷️ REVENDA
+                                </label>
+                                <label style="display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--muted);">
+                                    Desconto
+                                    <input type="number" id="cart-revenda-pct" value="30" min="0" max="90" step="1" style="width: 62px; text-align: right; font-weight: 800; color: #86198f;">
+                                    %
+                                </label>
+                            </div>
+                            <div id="cart-revenda-info" style="font-size: 11.5px; color: var(--muted);">Marcando, o preço cai automaticamente nos produtos com <strong>10 ou mais unidades do mesmo produto</strong>.</div>
+                        </div>
+
                         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; flex-wrap: wrap; gap: 8px;">
                             <span>Subtotal Itens: <strong id="cart-subtotal-lbl">R$ 0,00</strong></span>
                             <div style="display: flex; align-items: center; gap: 6px;">
@@ -2047,6 +2063,50 @@
             var cart = [];
             var selectedCat = "Todas";
             var signalMode = "full";
+            // Revenda: desconto (padrão 30%) só nos produtos com 10+ unidades do mesmo produto.
+            // item.precoNormal guarda o preço cheio; item.price é o preço cobrado (revenda ou normal).
+            var REVENDA_MIN_QTD = 10;
+            var revendaOn = false;
+            var revendaPct = 30;
+            try {
+                var _rp = parseFloat((appData.settings && appData.settings.revendaPct) != null ? appData.settings.revendaPct : localStorage.getItem("sublimarte_pdv_revenda_pct"));
+                if (_rp >= 0 && _rp <= 90) revendaPct = _rp;
+            } catch (e) {}
+            function revendaArred(v) { return Math.round(Number(v || 0) * 100) / 100; }
+            function revendaQtdProduto(item) {
+                if (!item.productId) return Number(item.qty || 0);
+                return cart.reduce(function (a, i) { return a + (i.productId === item.productId ? Number(i.qty || 0) : 0); }, 0);
+            }
+            function revendaAplica(item) { return revendaOn && revendaQtdProduto(item) >= REVENDA_MIN_QTD; }
+            function revendaRecalcular() {
+                cart.forEach(function (item) {
+                    if (item.precoNormal == null) item.precoNormal = Number(item.price || 0);
+                    item.revenda = revendaAplica(item);
+                    item.price = item.revenda ? revendaArred(Number(item.precoNormal) * (1 - revendaPct / 100)) : revendaArred(item.precoNormal);
+                });
+            }
+            function revendaEconomia() {
+                return revendaArred(cart.reduce(function (a, i) {
+                    return a + (i.revenda ? Number(i.qty || 0) * (Number(i.precoNormal || 0) - Number(i.price || 0)) : 0);
+                }, 0));
+            }
+            function revendaInfoAtualizar() {
+                var el = document.getElementById("cart-revenda-info");
+                if (!el) return;
+                if (!revendaOn) {
+                    el.innerHTML = "Marcando, o preço cai automaticamente nos produtos com <strong>" + REVENDA_MIN_QTD + " ou mais unidades do mesmo produto</strong>.";
+                    return;
+                }
+                var eco = revendaEconomia();
+                el.innerHTML = eco > 0
+                    ? "✅ <strong>Revenda aplicada (−" + revendaPct + "%)</strong> nos produtos com " + REVENDA_MIN_QTD + "+ un. · economia de <strong>R$ " + fmtMoney(eco) + "</strong> neste pedido."
+                    : "⚠️ Nenhum produto com " + REVENDA_MIN_QTD + "+ unidades ainda — os preços seguem normais até um produto chegar a " + REVENDA_MIN_QTD + " un.";
+            }
+            function revendaDesmarcar() {
+                revendaOn = false;
+                var chk = document.getElementById("cart-revenda-chk");
+                if (chk) chk.checked = false;
+            }
             var prodFilter = "ALL";
             var currentModalSaleId = null;
             var deferredInstallPrompt = null;
@@ -2383,6 +2443,7 @@
             }
 
             function renderCart() {
+                revendaRecalcular();
                 if (typeof posEnvio !== "undefined" && posEnvio && posEnvio.ops.length) posEnvioDesenhar();
                 var box = document.getElementById("pos-cart-list");
                 if (cart.length === 0) {
@@ -2402,6 +2463,7 @@
                                 '<div>' +
                                     '<label style="font-size: 10px; font-weight: 700; color: var(--muted);">UNITÁRIO (R$)</label>' +
                                     '<input type="number" step="0.50" value="' + item.price + '" data-cart-idx="' + idx + '" data-cfield="price" style="font-weight: 700; color: var(--primary);">' +
+                                    (item.revenda ? '<span style="font-size: 10.5px; font-weight: 800; color: #86198f; display: block;">🏷️ Revenda −' + revendaPct + '% · de R$ ' + fmtMoney(item.precoNormal) + '</span>' : '') +
                                 '</div>' +
                                 '<div style="text-align: right;">' +
                                     '<span style="font-size: 10px; font-weight: 700; color: var(--muted); display: block;">SUBTOTAL</span>' +
@@ -2426,6 +2488,7 @@
                 var delivFee = parseFloat(document.getElementById("cart-delivery-inp").value) || 0;
                 var total = Math.max(0, sub - disc + delivFee);
 
+                revendaInfoAtualizar();
                 document.getElementById("cart-subtotal-lbl").textContent = "R$ " + fmtMoney(sub);
                 document.getElementById("cart-total-lbl").textContent = "R$ " + fmtMoney(total);
 
@@ -2771,6 +2834,7 @@
                         (sale.deliveryAddress ? '<div><strong>Endereço:</strong> ' + esc(sale.deliveryAddress) + '</div>' : '') +
                         '<div><strong>Status:</strong> ' + esc(sale.orderStatus) + '</div>' +
                         (sale.codigoSite ? '<div><strong>Pedido do site:</strong> ' + esc(sale.codigoSite) + '</div>' : '') +
+                        (sale.revenda ? '<div><strong>🏷️ REVENDA (−' + Number(sale.revendaPct || 30) + '% · ' + Number(sale.revendaMinQtd || 10) + '+ un. do mesmo produto)</strong></div>' : '') +
                         (sale.obsCliente ? '<div><strong>Obs. do cliente:</strong> ' + esc(sale.obsCliente) + '</div>' : '') +
                         (sale.artes && sale.artes.length ? '<div><strong>Arte enviada no site:</strong> ' + sale.artes.map(function (a) { return esc(a.nome); }).join(", ") + '</div>' : '') +
                         '<hr style="margin: 8px 0; border: 1px dashed #000;">' +
@@ -2804,6 +2868,7 @@
                         }).join("") +
                         '<hr style="margin: 8px 0; border: 1px dashed #000;">' +
                         (delivFee > 0 ? '<div>TAXA DE ENTREGA (MOTO): <strong>R$ ' + fmtMoney(delivFee) + '</strong></div>' : '') +
+                        (sale.revenda ? '<div>🏷️ REVENDA (−' + Number(sale.revendaPct || 30) + '% a partir de ' + Number(sale.revendaMinQtd || 10) + ' un. do mesmo produto): <strong>economia de R$ ' + fmtMoney(sale.revendaEconomia || 0) + '</strong></div>' : '') +
                         (sale.discount > 0 ? '<div>DESCONTO: <strong>- R$ ' + fmtMoney(sale.discount) + '</strong></div>' : '') +
                         '<div>VALOR TOTAL: <strong>R$ ' + fmtMoney(sale.total) + '</strong></div>' +
                         '<div>VALOR PAGO (SINAL): <strong>R$ ' + fmtMoney(paid) + '</strong></div>' +
@@ -2830,6 +2895,7 @@
                     "O seu pedido *#" + sale.id + "* está na etapa: *" + etapaRotulo(sale.orderStatus) + "*.\n\n" +
                     "*Itens do Pedido:*\n" + itemsList + "\n\n" +
                     "*Modalidade de Entrega:* " + delivName + (delivFee > 0 ? " (Taxa Moto: R$ " + fmtMoney(delivFee) + ")" : "") + "\n" +
+                    (sale.revenda ? "🏷️ *Revenda (−" + Number(sale.revendaPct || 30) + "% a partir de " + Number(sale.revendaMinQtd || 10) + " un. do mesmo produto):* economia de R$ " + fmtMoney(sale.revendaEconomia || 0) + "\n" : "") +
                     (sale.deliveryAddress ? "*Endereço:* " + sale.deliveryAddress + "\n" : "") +
                     "*Valor Total:* R$ " + fmtMoney(sale.total) + "\n" +
                     "*Valor Pago (Sinal):* R$ " + fmtMoney(paid) + "\n" +
@@ -2874,6 +2940,7 @@
                     return;
                 }
 
+                revendaRecalcular();
                 var sub = cart.reduce(function (acc, i) { return acc + (Number(i.qty) * Number(i.price)); }, 0);
                 var cost = cart.reduce(function (acc, i) { return acc + (Number(i.qty) * Number(i.cost || 0)); }, 0);
                 var disc = parseFloat(document.getElementById("cart-discount-inp").value) || 0;
@@ -2928,6 +2995,10 @@
                     amountPaid: paid,
                     balanceDue: Math.max(0, total - paid),
                     profit: (sub - disc) - cost,
+                    revenda: revendaOn && revendaEconomia() > 0,
+                    revendaPct: revendaOn ? revendaPct : 0,
+                    revendaMinQtd: REVENDA_MIN_QTD,
+                    revendaEconomia: revendaOn ? revendaEconomia() : 0,
                     paymentMethod: document.getElementById("cart-method-sel").value
                 };
 
@@ -2940,6 +3011,7 @@
                 document.getElementById("order-cli-address").value = "";
                 document.getElementById("order-cli-date").value = "";
                 document.getElementById("cart-discount-inp").value = "0";
+                revendaDesmarcar();
                 document.getElementById("cart-delivery-sel").value = "RETIRADA";
                 document.getElementById("cart-delivery-inp").value = "0";
                 posEnvioLimpar();
@@ -2985,7 +3057,8 @@
                         var existing = cart.find(function (c) { return c.productId === pid && (c.opt || 0) === opt && !c.note; });
                         if (existing) {
                             existing.qty += 1;
-                            if (existing.auto !== false) existing.price = precoUnit(prod, opt, existing.qty);
+                            if (existing.auto !== false) existing.precoNormal = precoUnit(prod, opt, existing.qty);
+                            if (existing.precoNormal == null) existing.precoNormal = existing.price;
                         } else {
                             var qtdIni = Math.max(1, parseInt(prod.site && prod.site.min, 10) || 1);
                             cart.push({
@@ -2993,6 +3066,7 @@
                                 opt: opt,
                                 name: prod.name + (tipoPreco(prod) === "o" ? " (" + prod.site.opts[opt][0] + ")" : ""),
                                 cost: Number(prod.cost || 0),
+                                precoNormal: precoUnit(prod, opt, qtdIni),
                                 price: precoUnit(prod, opt, qtdIni),
                                 qty: qtdIni,
                                 note: "",
@@ -3116,6 +3190,7 @@
                         productId: null,
                         name: "Serviço / Item Personalizado (Edite aqui)",
                         cost: 0,
+                        precoNormal: 35.00,
                         price: 35.00,
                         qty: 1,
                         note: ""
@@ -3281,6 +3356,18 @@
                     renderPOSProducts();
                 } else if (t.id === "deliv-search-inp") {
                     renderDeliveryManager();
+                } else if (t.id === "cart-revenda-chk") {
+                    revendaOn = !!t.checked;
+                    renderCart();
+                    if (revendaOn) showToast(revendaEconomia() > 0 ? "Revenda aplicada: −" + revendaPct + "% nos produtos com " + REVENDA_MIN_QTD + "+ un." : "Revenda marcada: vale a partir de " + REVENDA_MIN_QTD + " un. do mesmo produto");
+                } else if (t.id === "cart-revenda-pct") {
+                    var _pct = parseFloat(t.value);
+                    if (_pct >= 0 && _pct <= 90) {
+                        revendaPct = _pct;
+                        try { localStorage.setItem("sublimarte_pdv_revenda_pct", String(revendaPct)); } catch (e) {}
+                        if (appData.settings) { appData.settings.revendaPct = revendaPct; saveData(); }
+                        if (revendaOn) renderCart(); else updateCartTotals();
+                    }
                 } else if (t.id === "cart-discount-inp" || t.id === "cart-cash-inp" || t.id === "cart-delivery-inp") {
                     updateCartTotals();
                 } else if (t.id === "cart-paid-inp") {
@@ -3299,15 +3386,25 @@
                     if (!cart[cIdx]) return;
                     if (cField === "qty" || cField === "price") {
                         cart[cIdx][cField] = parseFloat(t.value) || 0;
-                        if (cField === "price") cart[cIdx].auto = false;
+                        if (cField === "price") {
+                            cart[cIdx].auto = false;
+                            // preço digitado é o cobrado: o preço cheio é recalculado a partir dele
+                            cart[cIdx].precoNormal = (revendaAplica(cart[cIdx]) && revendaPct < 100)
+                                ? cart[cIdx].price / (1 - revendaPct / 100)
+                                : cart[cIdx].price;
+                        }
                         if (cField === "qty" && cart[cIdx].auto !== false && cart[cIdx].productId) {
                             var cp = appData.products.find(function (p) { return p.id === cart[cIdx].productId; });
-                            if (cp && tipoPreco(cp) === "t") {
-                                cart[cIdx].price = precoUnit(cp, 0, cart[cIdx].qty);
-                                var pInp = document.querySelector('[data-cart-idx="' + cIdx + '"][data-cfield="price"]');
-                                if (pInp) pInp.value = cart[cIdx].price;
-                            }
+                            if (cp && tipoPreco(cp) === "t") cart[cIdx].precoNormal = precoUnit(cp, cart[cIdx].opt || 0, cart[cIdx].qty);
                         }
+                        // cruzar as 10 unidades muda o preço de todas as linhas do mesmo produto
+                        revendaRecalcular();
+                        cart.forEach(function (it, ii) {
+                            var pi = document.querySelector('[data-cart-idx="' + ii + '"][data-cfield="price"]');
+                            if (pi && pi !== document.activeElement) pi.value = it.price;
+                            var si = document.getElementById("cart-item-sub-" + ii);
+                            if (si) si.textContent = "R$ " + fmtMoney(it.qty * it.price);
+                        });
                     } else {
                         cart[cIdx][cField] = t.value;
                     }
@@ -5592,6 +5689,7 @@
                 var m = "Olá" + (nome ? ", " + nome : "") + "! Aqui está o resumo do seu pedido na Sublimarte:\n\n";
                 p.itens.forEach(function (i) { m += "• " + i.qtd + "x " + i.nome + " = R$ " + fmtMoney(i.total) + "\n"; });
                 if (Number(p.frete) > 0) m += (p.receber === "Envio" ? "Envio" : "Entrega") + ": R$ " + fmtMoney(p.frete) + "\n";
+                if (p.revenda) m += "🏷️ Revenda (−" + Number(p.revenda_pct || 30) + "% a partir de " + Number(p.revenda_min_qtd || 10) + " un. do mesmo produto): economia de R$ " + fmtMoney(p.revenda_economia || 0) + "\n";
                 if (Number(p.desconto) > 0) m += "Desconto: − R$ " + fmtMoney(p.desconto) + "\n";
                 m += "*Total: R$ " + fmtMoney(p.total) + "*\n";
                 if (Number(p.pago) > 0) m += "Já pago: R$ " + fmtMoney(p.pago) + (p.total - p.pago > 0.004 ? " · Falta: R$ " + fmtMoney(p.total - p.pago) : " ✅") + "\n";
@@ -5611,6 +5709,7 @@
                 if (!nv.user || !nv.cli) { showToast("Conecte este aparelho à nuvem (aba Multi-Dispositivo) para enviar links"); return; }
                 var nome = document.getElementById("order-cli-name").value.trim(), fone = document.getElementById("order-cli-phone").value.trim();
                 if (!linkFone(fone) && !confirm("Sem o WhatsApp do cliente. Quer gerar o link mesmo assim e escolher o contato no WhatsApp?")) return;
+                revendaRecalcular();
                 var sub = cart.reduce(function (a, i) { return a + Number(i.qty) * Number(i.price); }, 0);
                 var disc = Math.max(0, parseFloat(document.getElementById("cart-discount-inp").value) || 0);
                 var fee = Math.max(0, parseFloat(document.getElementById("cart-delivery-inp").value) || 0);
@@ -5637,7 +5736,11 @@
                     receber: receber, bairro: bairro.slice(0, 120), bairro_pdv: bairroPdv.slice(0, 160),
                     endereco: document.getElementById("order-cli-address").value.trim().slice(0, 300), envio: envio,
                     frete: fee, desconto: disc, subtotal: Math.round(sub * 100) / 100, total: Math.max(0, Math.round((sub - disc + fee) * 100) / 100),
-                    data_preferida: document.getElementById("order-cli-date").value || null, observacoes: "", itens: itens
+                    revenda: revendaOn && revendaEconomia() > 0, revenda_pct: revendaOn ? revendaPct : 0,
+                    revenda_min_qtd: REVENDA_MIN_QTD, revenda_economia: revendaOn ? revendaEconomia() : 0,
+                    data_preferida: document.getElementById("order-cli-date").value || null,
+                    observacoes: (revendaOn && revendaEconomia() > 0) ? "🏷️ Revenda (−" + revendaPct + "% a partir de " + REVENDA_MIN_QTD + " un. do mesmo produto) · economia de R$ " + fmtMoney(revendaEconomia()) : "",
+                    itens: itens
                 };
                 var url = SITE_URL + "#link=" + codigo;
                 var janela = null; try { janela = window.open("", "_blank"); if (janela) janela.document.body.innerHTML = '<p style="font-family:sans-serif;padding:20px">Abrindo o WhatsApp…</p>'; } catch (e) {}
@@ -5664,6 +5767,7 @@
                 cart = [];
                 ["order-cli-name", "order-cli-phone", "order-cli-address", "order-cli-date", "order-cli-cep"].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ""; });
                 document.getElementById("cart-discount-inp").value = "0";
+                revendaDesmarcar();
                 document.getElementById("cart-delivery-sel").value = "RETIRADA";
                 document.getElementById("cart-delivery-inp").value = "0";
                 posEnvioLimpar(); artePend = []; renderArtePend();
@@ -6283,6 +6387,8 @@
                     return { productId: p ? p.id : null, opt: mesmo ? (l.orig.opt || 0) : 0,
                         name: mesmo ? l.orig.name : (p ? p.name + (tipoPreco(p) === "o" ? " (" + p.site.opts[0][0] + ")" : "") : String(l.nome).trim()),
                         cost: p ? Number(p.cost || 0) : Number(l.cost || 0), price: Math.max(0, Number(l.price) || 0), qty: Math.max(1, parseInt(l.qty, 10) || 1),
+                        precoNormal: mesmo && l.orig.precoNormal != null ? Number(l.orig.precoNormal) : Math.max(0, Number(l.price) || 0),
+                        revenda: mesmo ? !!l.orig.revenda : false,
                         note: mesmo ? (l.orig.note || "") : "", auto: false };
                 });
                 vendaRecalcular(s);
@@ -6434,7 +6540,7 @@
                 ok.forEach(function (l) {
                     var p = l.pid ? appData.products.find(function (x) { return x.id === l.pid; }) : null;
                     cart.push({ productId: p ? p.id : null, opt: 0, name: p ? p.name + (tipoPreco(p) === "o" ? " (" + p.site.opts[0][0] + ")" : "") : String(l.nome).trim(),
-                        cost: p ? Number(p.cost || 0) : 0, price: Math.max(0, Number(l.price) || 0), qty: Math.max(1, parseInt(l.qty, 10) || 1), note: "", auto: false });
+                        cost: p ? Number(p.cost || 0) : 0, precoNormal: Math.max(0, Number(l.price) || 0), price: Math.max(0, Number(l.price) || 0), qty: Math.max(1, parseInt(l.qty, 10) || 1), note: "", auto: false });
                 });
                 var nome = document.getElementById("colar-nome").value.trim(), fone = document.getElementById("colar-fone").value.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""), cep = document.getElementById("colar-cep").value.trim();
                 if (nome) document.getElementById("order-cli-name").value = nome;
@@ -6841,6 +6947,8 @@
             }
 
             function initAll() {
+                var _rpInp = document.getElementById("cart-revenda-pct");
+                if (_rpInp) _rpInp.value = revendaPct;
                 applyThemeAndHeader();
                 renderPOSCategories();
                 renderPOSProducts();
