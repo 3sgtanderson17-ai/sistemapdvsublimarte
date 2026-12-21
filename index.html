@@ -1022,7 +1022,7 @@
                         </div>
 
                         <!-- Revenda: desconto a partir de 10 unidades do mesmo produto -->
-                        <div class="delivery-box" style="background: #fdf4ff; border-color: #f0abfc;">
+                        <div class="delivery-box" id="cart-revenda-box" style="background: #fdf4ff; border-color: #f0abfc; display: none;">
                             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                                 <label style="display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; color: #86198f; cursor: pointer;">
                                     <input type="checkbox" id="cart-revenda-chk" style="width: 20px; height: 20px; min-height: 0;">
@@ -2140,6 +2140,54 @@
                 el.innerHTML = eco > 0
                     ? "✅ <strong>Revenda aplicada (−" + revendaPct + "%)</strong> nos produtos com " + REVENDA_MIN_QTD + "+ un. · economia de <strong>R$ " + fmtMoney(eco) + "</strong> neste pedido."
                     : "⚠️ Nenhum produto com " + REVENDA_MIN_QTD + "+ unidades ainda — os preços seguem normais até um produto chegar a " + REVENDA_MIN_QTD + " un.";
+            }
+            var clienteRevendedor = false, crmClientesCache = null, revendedorTimer = null;
+            function revendaBoxAtualizar() {
+                var box = document.getElementById("cart-revenda-box");
+                if (box) box.style.display = clienteRevendedor ? "" : "none";
+                if (!clienteRevendedor && revendaOn) revendaDesmarcar();
+            }
+            function clienteEhRevendedorVerificar() {
+                clearTimeout(revendedorTimer);
+                revendedorTimer = setTimeout(async function () {
+                    var nome = (document.getElementById("order-cli-name").value || "").trim();
+                    var fone = (document.getElementById("order-cli-phone").value || "").replace(/\D/g, "").slice(-11);
+                    var achou = false;
+                    // 1) etiqueta de revenda no cadastro de clientes (CRM)
+                    try {
+                        if (!crmClientesCache && nv.user && nv.cli) {
+                            var r = await nv.cli.rpc("crm_clientes");
+                            if (!r.error && Array.isArray(r.data)) crmClientesCache = r.data;
+                        }
+                        if (crmClientesCache) {
+                            var nomeNorm = nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+                            achou = crmClientesCache.some(function (c) {
+                                var etq = (Array.isArray(c.etiquetas) ? c.etiquetas : []).join(" ")
+                                    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+                                if (!/revend/.test(etq)) return false;
+                                var cf = String(c.whatsapp || "").replace(/\D/g, "").slice(-11);
+                                var cn = String(c.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+                                return (fone.length >= 10 && cf === fone) || (nomeNorm.length >= 3 && cn === nomeNorm);
+                            });
+                        }
+                    } catch (e) {}
+                    // 2) cadastro no aplicativo Sublimarte Revenda (pelo telefone)
+                    if (!achou && fone.length >= 10) {
+                        try {
+                            var rr = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/revendedor-check", {
+                                method: "POST", headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ telefone: fone })
+                            });
+                            var rj = await rr.json().catch(function () { return null; });
+                            achou = !!(rj && rj.revendedor);
+                        } catch (e) {}
+                    }
+                    if (achou !== clienteRevendedor) {
+                        clienteRevendedor = achou;
+                        revendaBoxAtualizar();
+                        if (achou) showToast("🏷️ Cliente revendedor: opção REVENDA liberada no fechamento.");
+                    }
+                }, 600);
             }
             function revendaDesmarcar() {
                 revendaOn = false;
@@ -3446,6 +3494,8 @@
                     document.getElementById("sig-btn-half").className = "btn btn-outline";
                     document.getElementById("sig-btn-custom").className = "btn btn-primary";
                     updateCartTotals();
+                } else if (t.id === "order-cli-name" || t.id === "order-cli-phone") {
+                    clienteEhRevendedorVerificar();
                 } else if (t.id === "hdr-name" || t.id === "hdr-sub") {
                     appData.settings.name = document.getElementById("hdr-name").value;
                     appData.settings.sub = document.getElementById("hdr-sub").value;
@@ -3957,9 +4007,23 @@
                 var frete = entrega ? (Number(d.frete) || 0) : 0;
                 var viaLink = d.origem === "link";
                 var desconto = viaLink ? Math.max(0, Number(d.desconto) || 0) : 0;
+                var revendaSite = !!(d.revenda && d.revenda.solicitado);
+                var revendaEconomiaSite = 0;
+                if (revendaSite) {
+                    var qtdPorProduto = {};
+                    items.forEach(function (i) { var k = i.productId || i.name; qtdPorProduto[k] = (qtdPorProduto[k] || 0) + i.qty; });
+                    items.forEach(function (i) {
+                        var k = i.productId || i.name;
+                        i.precoNormal = qtdPorProduto[k] >= 10 ? Math.round((i.price / 0.7) * 100) / 100 : i.price;
+                        i.revenda = qtdPorProduto[k] >= 10;
+                        if (i.revenda) revendaEconomiaSite += i.qty * (i.precoNormal - i.price);
+                    });
+                    revendaEconomiaSite = Math.round(revendaEconomiaSite * 100) / 100;
+                }
                 var total = Math.max(0, Math.round((sub + frete - desconto) * 100) / 100);
                 var pix = row.pix_valor != null ? Number(row.pix_valor) : null;
                 var obs = [];
+                if (revendaSite) obs.push("🏷️ Pedido fechado como REVENDA no site (−30% a partir de 10 un. do mesmo produto): economia de R$ " + fmtMoney(revendaEconomiaSite) + ".");
                 if (d.observacoes) obs.push(d.observacoes);
                 if (entrega && d.frete == null) obs.push(envio ? "Frete a combinar (cliente não calculou o envio)." : "Frete a combinar (bairro sem taxa na tabela do site).");
                 if (envio && d.envio && d.envio.cep) obs.push("Envio para CEP " + String(d.envio.cep).replace(/^(\d{5})(\d{3})$/, "$1-$2") + ". Frete cotado na Frenet no momento do pedido.");
@@ -3988,6 +4052,10 @@
                     items: items,
                     subtotal: sub,
                     discount: desconto,
+                    revenda: revendaSite || undefined,
+                    revendaPct: revendaSite ? 30 : undefined,
+                    revendaMinQtd: revendaSite ? 10 : undefined,
+                    revendaEconomia: revendaSite ? revendaEconomiaSite : undefined,
                     total: total,
                     amountPaid: Math.min(total, (Array.isArray(d.comprovantes) ? d.comprovantes : []).reduce(function (a, c) { return a + (Number(c && c.valor) || 0); }, 0)),
                     balanceDue: Math.max(0, Math.round((total - Math.min(total, (Array.isArray(d.comprovantes) ? d.comprovantes : []).reduce(function (a, c) { return a + (Number(c && c.valor) || 0); }, 0))) * 100) / 100),
