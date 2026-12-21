@@ -3792,6 +3792,25 @@
                 }
             }
 
+            // ---------- ponte automática PDV -> Sublimarte Revenda ----------
+            var revendaSyncTimer = null, revendaSyncUltimo = "";
+            function revendaSyncAgendar() {
+                clearTimeout(revendaSyncTimer);
+                revendaSyncTimer = setTimeout(function () {
+                    try {
+                        var produtos = (appData.products || []).filter(function (p) { return p.site && p.site.on; })
+                            .map(function (p) { return { nome: p.name, custo: Number(p.cost) || 0 }; });
+                        var j = JSON.stringify(produtos);
+                        if (j === revendaSyncUltimo) return;
+                        revendaSyncUltimo = j;
+                        fetch("https://sublimarte-assistente.sublimarte.workers.dev/revenda-sync", {
+                            method: "POST", headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ chave: "3afbcdd4cd8e2faf86151364ca56add2", produtos: produtos })
+                        }).catch(function () { revendaSyncUltimo = ""; });
+                    } catch (e) {}
+                }, 4000);
+            }
+
             function nvAgendar() {
                 nvMarcarPendencia(true);
                 if (!nv.user) return;
@@ -3815,6 +3834,7 @@
                     nv.ultimaSync = new Date();
                     nvMarcarPendencia(false);
                     var avisoCat = await nvPublicarCatalogo();
+                    revendaSyncAgendar();
                     nvStatusOk(avisoCat);
                     return true;
                 } catch (e) {
