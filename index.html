@@ -781,21 +781,25 @@
                 left: 0;
                 top: 0;
                 width: 100mm;
-                min-height: 150mm;
+                height: 150mm;
+                overflow: hidden;
                 box-sizing: border-box;
-                padding: 6mm;
+                padding: 4mm 6mm;
                 font-family: monospace;
-                font-size: 13px;
-                line-height: 1.5;
+                font-size: 11px;
+                line-height: 1.35;
                 background: #ffffff !important;
                 border: none !important;
             }
             #printable-receipt .recibo-logo {
-                width: 28mm !important;
-                max-width: 28mm !important;
+                width: 20mm !important;
+                max-width: 20mm !important;
             }
             #printable-receipt .recibo-rabisco {
-                width: 19mm !important;
+                width: 15mm !important;
+            }
+            #printable-receipt hr {
+                margin: 4px 0 !important;
             }
             .no-print {
                 display: none !important;
@@ -1944,7 +1948,7 @@
                 <button type="button" class="btn btn-outline" id="btn-mode-op" style="flex: 1;">🛠️ Ordem de Produção (OP)</button>
             </div>
 
-            <div id="printable-receipt" contenteditable="true" style="background: #fffbeb; border: 1px dashed #64748b; padding: 14px; font-family: monospace; font-size: 12px; line-height: 1.45; border-radius: 6px; width: min(100mm, 100%); min-height: 150mm; box-sizing: border-box; margin: 0 auto;"></div>
+            <div id="printable-receipt" contenteditable="true" style="background: #fffbeb; border: 1px dashed #64748b; padding: 14px; font-family: monospace; font-size: 12px; line-height: 1.45; border-radius: 6px; width: min(100mm, 100%); box-sizing: border-box; margin: 0 auto; overflow: hidden;"></div>
 
             <small class="no-print" style="text-align: center; color: var(--muted); font-size: 11.5px;">
                 ✏️ Pode tocar/clicar no texto acima para editar qualquer observação antes de imprimir ou enviar.
