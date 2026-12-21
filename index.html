@@ -3403,7 +3403,12 @@
                 } else if (target.closest("#btn-print-now")) {
                     window.print();
                 } else if (target.closest("#btn-wa-modal")) {
-                    sendWhatsAppMessage(currentModalSaleId);
+                    if (window.__enviarReciboImagemWhats) {
+                        showToast("📲 Enviando recibo (imagem + texto) no WhatsApp...");
+                        window.__enviarReciboImagemWhats(currentModalSaleId).then(function (ok) {
+                            if (!ok) sendWhatsAppMessage(currentModalSaleId);
+                        });
+                    } else sendWhatsAppMessage(currentModalSaleId);
                 } else if (target.closest("#btn-close-modal")) {
                     document.getElementById("receipt-modal").classList.remove("open");
                 } else if (target.closest("#btn-pwa-install")) {
@@ -5664,13 +5669,126 @@
             // ---------- avisos para o cliente (WhatsApp oficial pelo servidor; se não der, botão 📲 abre o WhatsApp) ----------
                 function etapaRotulo(st) { return ({ "Aguardando Arte": "🎨 Aguardando arte / aprovação", "Em Produção": "⚙️ Em produção / estamparia", "Pronto para Entrega": "✅ Pronto para retirada / moto", "Entregue": "📦 Entregue / finalizado" })[st || "Aguardando Arte"] || st || "Em andamento"; }
                 function waTipoEtapa(st) { return ({ "Aguardando Arte": "aguardando", "Em Produção": "producao", "Pronto para Entrega": "pronto", "Entregue": "entregue" })[st || "Aguardando Arte"] || ""; }
+
+                // ---------- recibo como imagem (10x15) para enviar no WhatsApp ----------
+                function reciboImagensBase() {
+                    var achadas = [];
+                    document.querySelectorAll("script").forEach(function (sc) {
+                        var m = String(sc.textContent || "").match(/data:image\/webp;base64,[A-Za-z0-9+/=]+/g);
+                        if (m) achadas = achadas.concat(m);
+                    });
+                    return { logo: achadas[0] || "", rabisco: achadas[1] || "" };
+                }
+                function carregarImg(src) {
+                    return new Promise(function (res) {
+                        if (!src) return res(null);
+                        var im = new Image();
+                        im.onload = function () { res(im); };
+                        im.onerror = function () { res(null); };
+                        im.src = src;
+                    });
+                }
+                async function gerarReciboImagem(sale) {
+                    var st = appData.settings || {};
+                    var bases = reciboImagensBase();
+                    var logo = await carregarImg(bases.logo);
+                    var rabisco = await carregarImg(bases.rabisco);
+                    var cv = document.createElement("canvas");
+                    cv.width = 800; cv.height = 1200;
+                    var c = cv.getContext("2d");
+                    c.fillStyle = "#ffffff"; c.fillRect(0, 0, 800, 1200);
+                    c.fillStyle = "#111827"; c.textBaseline = "top";
+                    var y = 36;
+                    if (logo) { var lw = 210, lh = lw * logo.height / logo.width; c.drawImage(logo, (800 - lw) / 2, y, lw, lh); y += lh + 8; }
+                    function centro(txt, fonte, cor) {
+                        c.font = fonte; c.fillStyle = cor || "#111827"; c.textAlign = "center";
+                        c.fillText(String(txt || ""), 400, y); y += parseInt(fonte, 10) + 8;
+                    }
+                    function linha(txt, fonte, cor) {
+                        c.font = fonte || "28px monospace"; c.fillStyle = cor || "#111827"; c.textAlign = "left";
+                        c.fillText(String(txt || ""), 48, y); y += parseInt(c.font, 10) + 10;
+                    }
+                    function par(esq, dir, fonte, cor) {
+                        c.font = fonte || "28px monospace"; c.fillStyle = cor || "#111827";
+                        c.textAlign = "left"; c.fillText(String(esq || ""), 48, y);
+                        c.textAlign = "right"; c.fillText(String(dir || ""), 752, y);
+                        y += parseInt(c.font, 10) + 10;
+                    }
+                    function tracejado() {
+                        c.strokeStyle = "#111827"; c.setLineDash([8, 7]); c.lineWidth = 2;
+                        c.beginPath(); c.moveTo(48, y + 4); c.lineTo(752, y + 4); c.stroke(); c.setLineDash([]);
+                        y += 22;
+                    }
+                    function quebrar(txt, fonte, largura) {
+                        c.font = fonte;
+                        var palavras = String(txt || "").split(/\s+/), linhas = [], atual = "";
+                        palavras.forEach(function (w) {
+                            var teste = atual ? atual + " " + w : w;
+                            if (c.measureText(teste).width > largura && atual) { linhas.push(atual); atual = w; }
+                            else atual = teste;
+                        });
+                        if (atual) linhas.push(atual);
+                        return linhas;
+                    }
+                    centro(st.name || "Sublimarte Personalização", "bold 34px sans-serif");
+                    if (st.sub) centro(st.sub, "26px sans-serif", "#374151");
+                    if (st.phone) centro("WhatsApp: " + st.phone, "26px sans-serif", "#374151");
+                    if (st.addr) quebrar(st.addr, "24px sans-serif", 700).forEach(function (l) { centro(l, "24px sans-serif", "#374151"); });
+                    y += 6; tracejado();
+                    par("PEDIDO #" + sale.id, fmtDate(sale.date) || "", "bold 30px monospace");
+                    linha("Cliente: " + (sale.customerName || "-"), "28px monospace");
+                    if (sale.deliveryDate) linha("Previsão: " + fmtDate(sale.deliveryDate), "28px monospace");
+                    linha("Entrega: " + (sale.deliveryNeighborhood || "Retirada no Local"), "28px monospace");
+                    tracejado();
+                    var subtotal = 0;
+                    (sale.items || []).forEach(function (i) {
+                        var tot = Number(i.qty || 0) * Number(i.price || 0); subtotal += tot;
+                        var nome = i.qty + "x " + i.name + (i.note ? " (" + i.note + ")" : "");
+                        var ls = quebrar(nome, "27px monospace", 520);
+                        ls.forEach(function (l, idx) {
+                            if (idx === 0) par(l, "R$ " + fmtMoney(tot), "27px monospace");
+                            else linha("   " + l, "27px monospace");
+                        });
+                    });
+                    tracejado();
+                    par("Subtotal:", "R$ " + fmtMoney(subtotal), "28px monospace");
+                    if (Number(sale.discount || 0) > 0) par("Desconto:", "- R$ " + fmtMoney(sale.discount), "28px monospace");
+                    if (sale.revenda && Number(sale.revendaEconomia || 0) > 0) {
+                        quebrar("REVENDA (-" + Number(sale.revendaPct || 30) + "% a partir de " + Number(sale.revendaMinQtd || 10) + " un. do mesmo produto): economia de R$ " + fmtMoney(sale.revendaEconomia), "25px monospace", 704)
+                            .forEach(function (l) { linha(l, "bold 25px monospace", "#15803d"); });
+                    }
+                    if (Number(sale.deliveryFee || 0) > 0) par("Entrega:", "R$ " + fmtMoney(sale.deliveryFee), "28px monospace");
+                    par("TOTAL:", "R$ " + fmtMoney(sale.total || 0), "bold 34px monospace");
+                    var pago = sale.amountPaid !== undefined ? Number(sale.amountPaid) || 0 : Number(sale.total) || 0;
+                    par("Pago:", "R$ " + fmtMoney(pago), "28px monospace");
+                    var falta = Number(sale.total || 0) - pago;
+                    if (falta > 0.004) par("Falta:", "R$ " + fmtMoney(falta), "bold 28px monospace", "#b91c1c");
+                    if (sale.paymentMethod) linha("Pagamento: " + sale.paymentMethod, "28px monospace");
+                    tracejado();
+                    // rodapé: Rabisco à esquerda, frase centralizada
+                    var rodapeY = 1200 - 190;
+                    if (rabisco) c.drawImage(rabisco, 40, rodapeY, 150, 150 * rabisco.height / rabisco.width);
+                    y = rodapeY + 46;
+                    quebrar(st.footer || "Obrigado pela preferência!", "bold 27px sans-serif", 560).forEach(function (l) {
+                        c.font = "bold 27px sans-serif"; c.fillStyle = "#111827"; c.textAlign = "center";
+                        c.fillText(l, 475, y); y += 36;
+                    });
+                    return cv.toDataURL("image/jpeg", 0.88);
+                }
+                window.__enviarReciboImagemWhats = function (saleId) {
+                    var sale = (appData.sales || []).find(function (x) { return x.id === saleId; });
+                    if (!sale) return Promise.resolve(false);
+                    return waAvisar(sale, waTipoEtapa(sale.orderStatus) || "producao");
+                };
                 async function waAvisar(s, tipo, extra) {
                     if (!s || !linkFone(s.customerPhone) || !nv.user || !nv.cli) return false;
                     extra = extra || {};
                     if (tipo !== "aprovar" && !s.codigoSite) { s.codigoSite = linkCodigo(); s.codigoAvaliacao = true; }
                     var entrega = !!s.envio || Number(s.deliveryFee || 0) > 0 || !/^Retirada/i.test(String(s.deliveryNeighborhood || "Retirada"));
+                    var reciboImagem = null;
+                    try { reciboImagem = await gerarReciboImagem(s); } catch (e) { reciboImagem = null; }
                     var body = { acao: "enviar", tipo: tipo, fone: s.customerPhone, nome: s.customerName || "", pedido: String(s.id), codigo: extra.codigo || s.codigoSite || "",
-                        total: fmtMoney(s.total || 0), texto: waTextoPedido(s), link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
+                        total: fmtMoney(s.total || 0), texto: waTextoPedido(s), reciboImagem: reciboImagem, link: extra.link || (SITE_URL + "#pedido=" + s.codigoSite), pronto: entrega ? "vai sair para entrega em breve" : "já pode retirar na loja" };
                     try {
                         var r = await fetch("https://sublimarte-assistente.sublimarte.workers.dev/aviso-etapa", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
                         var rj = await r.json().catch(function () { return null; });
